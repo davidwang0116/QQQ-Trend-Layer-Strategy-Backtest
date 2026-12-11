@@ -60,6 +60,37 @@ Day i   close  →  execute signal, record return
 
 ---
 
+## QuantConnect Backtest (real QQQ / QLD / TQQQ data, Dec 2026)
+
+The same rotation rule was re-run on QuantConnect's LEAN engine; the code is in [`qc/`](qc/). Differences from the local tool:
+
+- **Real ETFs, not simulated leverage:** QC total-return daily data for QQQ, QLD and TQQQ. The window therefore starts on 2010-03-01, after TQQQ's launch, and runs to 2026-12-09. Starting capital is $100,000.
+- **Execution:** signal on the daily close, fill at the **next open** (the local tool fills at the next close).
+- **Costs:** 2 bp of traded value per order. Idle cash earns nothing.
+- **Sharpe** uses QC's US Treasury risk-free rate, so it is not comparable with the local tool's Sharpe.
+
+| Strategy | Full 2010-03 → 2026-12<br>CAGR / Max DD / Sharpe | In-sample 2010-03 → 2018<br>CAGR / Max DD / Sharpe | Out-of-sample 2019 → 2026-12<br>CAGR / Max DD / Sharpe | Final equity | Orders |
+|---|---|---|---|---:|---:|
+| QQQ buy & hold | 18.09% / −35.1% / 0.69 | 15.92% / −22.8% / 0.75 | 20.41% / −34.8% / 0.65 | $1,629,782 | 1 |
+| QLD buy & hold | 29.78% / −63.7% / 0.73 | 28.59% / −42.4% / 0.80 | 30.88% / −63.2% / 0.69 | $7,951,484 | 1 |
+| TQQQ buy & hold | **37.39%** / −81.7% / **0.78** | **39.43%** / −58.1% / **0.86** | 34.79% / −81.2% / 0.74 | $20,700,495 | 1 |
+| Trend-Layer, MA200 / MA50 / 0.83 (default) | 25.97% / −64.5% / 0.65 | 23.31% / −44.4% / 0.65 | 29.11% / −64.5% / 0.66 | $4,823,741 | 675 |
+| Trend-Layer, MA150 / MA100 / 0.80 (in-sample pick) | 31.33% / −58.5% / 0.73 | 28.10% / −43.4% / 0.74 | **35.15%** / −58.5% / **0.75** | $9,700,818 | 516 |
+
+With the default settings the strategy holds TQQQ 68% of the time, QLD 16%, QQQ 15% and cash 1%.
+
+**How the simple optimisation was done:** [`qc/gridscan.py`](qc/gridscan.py) (parameter `which=trend`) runs inside QC on the same data. It scans long MA ∈ {100, 150, 200, 250} × mid MA ∈ {20, 30, 50, 100} × bear threshold ∈ {0.80, 0.83, 0.86, 0.90, 0.94, 0.97, 1.00}, 105 valid combinations in all (mid MA must be shorter than long MA). The pick is the one with the best **in-sample (2010-03 → 2018) Sharpe**, and the out-of-sample window is reported untouched. For the default parameters the scanner gives 26.6% full-period CAGR against 26.0% from LEAN.
+
+**Findings:**
+
+1. **On real ETFs the default rotation trails plain TQQQ and QLD buy-and-hold on CAGR.** It cuts the worst drawdown from −81.7% (TQQQ) to −64.5%, but that is no better than simply holding QLD (−63.7%), and it gives up about 4 points of CAGR and needs 675 orders to get there.
+2. **The in-sample pick (MA150 / MA100 / 0.80) also improved out of sample:** 35.2% CAGR, Sharpe 0.75 and −58.5% max DD, against 29.1% / 0.66 / −64.5% for the default and 34.8% / 0.74 / −81.2% for TQQQ. It is the only version here with a materially shallower drawdown than TQQQ at a similar return.
+3. **Caveats:** the top eight in-sample rows all use long MA = 150, and the pick's bear threshold sits at the bottom of the grid (0.80), which means the cash guard almost never fires. So the improvement comes from the TQQQ/QLD switch, not from the bear guard. There is only one out-of-sample window, and it includes 2022, so treat this as one validation and not a proof.
+
+To reproduce, create a Python project on QC with `qc/main.py` and `qc/fees.py`. The parameters `ma_long`, `ma_mid`, `thresh`, `start` and `end` can be set as project parameters. `qc/buyhold.py` is the benchmark: put it in its own project as `main.py`.
+
+---
+
 ## Installation
 
 ```bash
